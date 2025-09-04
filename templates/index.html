@@ -1,0 +1,637 @@
+{% extends "layout.html" %}
+{% block content %}
+
+<style>
+  .bot-bubble ul {
+    margin-left: 1rem;
+    padding-left: 1rem;
+  }
+
+  .bot-bubble li {
+    margin-bottom: 4px;
+  }
+</style>
+
+<!-- Wrapper uses flex on lg+ so the left sidebar sits beside the chat -->
+<div class="d-lg-flex" style="gap: 0; margin: 0; padding: 0;">
+
+
+  <!-- Sidebar (left) — offcanvas on mobile, static pane on lg+) -->
+  <div id="sidebar" class="border-end d-flex flex-column"
+    style="flex: 1 1 50%; min-width: 45%; max-width: 50%; height: 80vh; overflow: auto;">
+    <!-- Sidebar inner content stays same -->
+    <div class="d-lg-flex" style="gap: 0; margin: 0; padding: 0;">
+      <!-- <h5 class="offcanvas-title" id="sidebarLabel">📎 Sidebar</h5> -->
+    </div>
+
+    <!-- Make body a vertical flex column with fixed height so inner content can fill/scroll -->
+    <div class="offcanvas-body d-flex flex-column p-0" style="height: 80vh; overflow: hidden;">
+      <!-- Tabs header -->
+      <div class="px-1 pt-2">
+
+        <ul class="nav nav-tabs" role="tablist">
+          <li class="nav-item">
+            <a class="nav-link {% if active_tab=='data' %}active{% endif %}"
+              href="{{ url_for('index', tab='data') }}">Data</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link {% if active_tab=='viz' %}active{% endif %}"
+              href="{{ url_for('index', tab='viz') }}">Visualize</a>
+          </li>
+          <!-- Fullscreen button -->
+          <button type="button" class="btn btn-outline-secondary btn-icon ms-auto" title="Toggle Full Screen"
+            onclick="toggleCardFullScreen('sidebar')">
+            <i class="bi bi-arrows-fullscreen"></i>
+          </button>
+        </ul>
+      </div>
+
+      <!-- Tabs content fills the remaining height -->
+      <div class="tab-content flex-grow-1 overflow-auto p-3">
+
+        {# -------------------- DATA TAB -------------------- #}
+        {% if active_tab == 'data' %}
+        {% if table_html %}
+        <div class="card shadow-sm h-100 d-flex flex-column" id="query-card">
+          <div class="card-header d-flex justify-content-between align-items-center">
+            <strong>📊 Query Results</strong>
+            <div class="d-flex justify-content-end gap-2">
+              <!-- Download button -->
+              <a href="{{ url_for('download_csv') }}" class="btn btn-outline-primary btn-icon" title="Download CSV">
+                <i class="bi bi-download"></i>
+              </a>
+              <!-- Fullscreen button -->
+              <button type="button" class="btn btn-outline-secondary btn-icon" title="Toggle Full Screen"
+                onclick="toggleCardFullScreen('query-card')">
+                <i class="bi bi-arrows-fullscreen"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="card-body table-responsive flex-grow-1 overflow-auto">
+            {{ table_html|safe }}
+          </div>
+          {% if source_tables %}
+          <div class="alert alert-primary py-1 px-2 mt-2 mb-0 small">
+            <strong>Source:</strong> {{ source_tables | join(', ') }}
+          </div>
+          {% endif %}
+        </div>
+
+        {% else %}
+        <div class="text-muted">No data yet. Ask a query first.</div>
+        {% endif %}
+        {% endif %}
+
+        {# ------------------ VISUALIZE TAB ----------------- #}
+        {% if active_tab == 'viz' %}
+        {% if columns|length == 0 %}
+        <div class="alert alert-info">Run a query to load data for visualization.</div>
+        {% else %}
+
+        <!-- ================= Chart Builder Form ================= -->
+        <form id="create-chart-form" method="post" action="{{ url_for('create_chart') }}">
+
+          <!-- X-axis -->
+          <div class="mb-2">
+            <label class="form-label">X-axis</label>
+            <div class="border rounded p-2" style="max-height:150px; overflow:auto;">
+              {% for c in columns %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="x_cols" value="{{ c }}" id="x_{{ c }}" {% if c in
+                  request.form.getlist('x_cols') or c in session.get('x_cols', []) %}checked{% endif %}>
+                <label class="form-check-label" for="x_{{ c }}">{{ c }}</label>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <!-- Y-axis -->
+          <div class="mb-2">
+            <label class="form-label">Y-axis</label>
+            <div class="border rounded p-2" style="max-height:150px; overflow:auto;">
+              {% for c in columns %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="y_cols" value="{{ c }}" id="y_{{ c }}" {% if c in
+                  request.form.getlist('y_cols') or c in session.get('y_cols', []) %}checked{% endif %}>
+                <label class="form-check-label" for="y_{{ c }}">{{ c }}</label>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <!-- Chart description -->
+          <div class="mb-2 chart-description">
+            <label class="form-label">Chart description</label>
+            <textarea class="form-control" name="chart_prompt" rows="2"
+              placeholder="e.g., line chart of sales by year">{{ request.form.get('chart_prompt', session.get('chart_prompt', '')) }}</textarea>
+          </div>
+
+          <!-- Create Chart Button -->
+          <button type="submit" class="btn btn-success create-chart-btn"
+            style="background-color: #60a9ea; border: none;">
+            Create Chart
+          </button>
+        </form>
+
+
+        <!-- ================= Filters Form ================= -->
+        <form id="apply-filters-form" method="post" action="{{ url_for('apply_filters') }}">
+
+          <!-- Filter columns -->
+          <div class="mb-2 filter-columns">
+            <label class="form-label">Select filter columns</label>
+            <div class="border rounded p-2" style="max-height:200px; overflow:auto;">
+              {% for c in columns %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="filter_columns" value="{{ c }}"
+                  id="filter_col_{{ c }}" {% if c in filter_cols %}checked{% endif %}>
+                <label class="form-check-label" for="filter_col_{{ c }}">{{ c }}</label>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <!-- Filter values -->
+          {% for col in filter_cols %}
+          <div class="mb-2">
+            <label class="form-label">{{ col }}</label>
+            <div class="border rounded p-2" style="max-height:400px; overflow:auto;">
+              {% for val in unique_values[col] %}
+              <div class="form-check">
+                <input type="checkbox" name="filter_{{ col }}" value="{{ val }}" {% if val in current_filters.get(col,
+                  []) %}checked{% endif %}>
+                <label class="form-check-label" for="filter_{{ col }}_{{ loop.index }}">{{ val }}</label>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+
+          <!-- Apply Filters Button -->
+          <button type="submit" class="btn btn-primary apply-filters-btn"
+            style="background-color: #60a9ea; border: none;">
+            Apply Filters
+          </button>
+        </form>
+
+        <!-- Chart Gallery -->
+        <div id="charts-section">
+          <hr id="charts">
+          <div class="small text-muted mb-2">Created Charts</div>
+
+          {% if charts_html %}
+          <div class="row">
+            {% for chart in charts_html %}
+            <div class="col-md-4 mb-3">
+              <form method="POST" action="{{ url_for('delete_chart', chart_index=chart.index) }}"
+                onsubmit="deleteChart('{{ chart.index }}', this)">
+                <button type="submit" class="btn btn-sm btn-danger mb-1">❌</button>
+              </form>
+
+              <div>{{ chart.html | safe }}</div>
+            </div>
+
+            {% if loop.index % 3 == 0 %}
+          </div>
+          <div class="row">
+            {% endif %}
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="alert alert-info">No chart generated yet. Use the controls above to create one.</div>
+          {% endif %}
+        </div>
+        {% endif %} {# closes columns|length check #}
+        {% endif %} {# closes active_tab == 'viz' check #}
+      </div>
+    </div>
+  </div>
+
+  <div id="dragbar"></div>
+  <!-- Chat area (right) -->
+  <div id="main-content" class="flex-grow-1 d-flex flex-column"
+    style="height: 80vh;min-width: 280px; max-width: 600px;background-color: #ffffff;">
+
+    <div class="px-3 py-2">
+      <strong>Chat</strong>
+    </div>
+
+    <!-- <div class="card h-100 d-flex flex-column"> -->
+    <!-- Chat messages -->
+    <div id="messages" class="flex-grow-1 overflow-auto p-3">
+      {% for msg in chat_history %}
+      <div class="d-flex {% if msg.role == 'user' %}justify-content-end{% else %}justify-content-start{% endif %}">
+        <div class="bubble {{ 'user-bubble' if msg.role == 'user' else 'bot-bubble' }}">
+          {{ msg.message|safe }}
+        </div>
+      </div>
+      {% endfor %}
+
+      <!-- Typing indicator -->
+      <div id="bot-typing" class="bot-bubble {% if not bot_typing %}d-none{% endif %}">
+        <em>Generating Response...</em>
+      </div>
+    </div>
+
+    <!-- Input -->
+    <div class="p-2 border-top">
+      <form method="post" action="{{ url_for('index') }}" class="d-flex align-items-center p-2 border rounded bg-light">
+        <input class="form-control border-0 shadow-none" type="text" name="user_input"
+          placeholder="Type your question..." required>
+        <button class="btn btn-primary rounded-circle ms-2 d-flex align-items-center justify-content-center"
+          style="background-color: #7ebef6; border:none" type="submit" title="Send">
+          <i class="bi bi-send-fill" style="color: #dfdfdf;"></i>
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Ensure session reset only on real reload -->
+<script>
+  window.addEventListener("load", () => {
+    const nav = performance.getEntriesByType("navigation")[0];
+    if (nav && nav.type === "reload") {
+      fetch("{{ url_for('reset_session') }}", { method: "POST" });
+    }
+  });
+</script>
+
+<!-- Async chat submit + partial refresh (messages + sidebar tab content) -->
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const form = document.querySelector("form[action='{{ url_for('index') }}']");
+    const messages = document.getElementById("messages");
+    const input = form.querySelector("input[name='user_input']");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const userText = input.value.trim();
+      if (!userText) return;
+
+      // Add user bubble instantly
+      const wrapper = document.createElement("div");
+      wrapper.classList.add("d-flex", "justify-content-end");
+      const bubble = document.createElement("div");
+      bubble.classList.add("bubble", "user-bubble");
+      bubble.textContent = userText;
+      wrapper.appendChild(bubble);
+      messages.appendChild(wrapper);
+      input.value = "";
+      messages.scrollTop = messages.scrollHeight;
+
+      // Show typing indicator
+      const typingWrapper = document.createElement("div");
+      typingWrapper.classList.add("d-flex", "justify-content-start");
+      const botTypingBubble = document.createElement("div");
+      botTypingBubble.classList.add("typing-bubble");
+      botTypingBubble.textContent = "Generating Response...";
+      typingWrapper.appendChild(botTypingBubble);
+      messages.appendChild(typingWrapper);
+      messages.scrollTop = messages.scrollHeight;
+
+      // Send to Flask
+      const resp = await fetch("{{ url_for('index') }}", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "user_input=" + encodeURIComponent(userText)
+      });
+
+      // Parse returned HTML and replace messages + sidebar tab content
+      const html = await resp.text();
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, "text/html");
+
+      const newMessages = doc.querySelector("#messages");
+      if (newMessages) messages.innerHTML = newMessages.innerHTML;
+
+      const newTabContent = doc.querySelector(".tab-content");
+      const tabContent = document.querySelector(".tab-content");
+      if (newTabContent && tabContent) {
+        tabContent.innerHTML = newTabContent.innerHTML;
+      }
+    });
+  });
+</script>
+<script>
+  const dragbar = document.getElementById("dragbar");
+  const sidebar = document.getElementById("sidebar");
+  let isDragging = false;
+
+  dragbar.addEventListener("mousedown", function () {
+    isDragging = true;
+    document.body.style.cursor = "col-resize";
+  });
+
+  document.addEventListener("mousemove", function (e) {
+    if (!isDragging) return;
+
+    let newWidth = e.clientX; // mouse X position
+    if (newWidth < 300) newWidth = 300; // min sidebar width
+    if (newWidth > 900) newWidth = 900; // max sidebar width
+
+    sidebar.style.flex = `0 0 ${newWidth}px`;
+  });
+
+  document.addEventListener("mouseup", function () {
+    if (isDragging) {
+      isDragging = false;
+      document.body.style.cursor = "default";
+    }
+  });
+</script>
+
+<script>
+  function toggleCardFullScreen(id) {
+    const elem = document.getElementById(id);
+    if (!elem) return;
+    if (!document.fullscreenElement) {
+      if (elem.requestFullscreen) {
+        elem.requestFullscreen().catch(err => console.error('FS enter failed', err));
+      } else if (elem.webkitRequestFullscreen) {
+        elem.webkitRequestFullscreen();
+      } else if (elem.mozRequestFullScreen) {
+        elem.mozRequestFullScreen();
+      } else if (elem.msRequestFullscreen) {
+        elem.msRequestFullscreen();
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    }
+  }
+</script>
+
+
+
+
+<script>
+  async function deleteChart(chartId, formElem) {
+    // Prevent normal form submission
+    event.preventDefault();
+
+    // Remember if fullscreen is active
+    const isFullscreen = document.fullscreenElement !== null;
+
+    try {
+      // Send delete request via fetch
+      const res = await fetch(formElem.action, {
+        method: "POST",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+
+      const html = await res.text();
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, "text/html");
+
+      // Replace only the charts section
+      const newCharts = doc.querySelector("#charts-section");
+      const chartsContainer = document.querySelector("#charts-section");
+      if (newCharts && chartsContainer) {
+        chartsContainer.innerHTML = newCharts.innerHTML;
+
+        // re-run plotly scripts
+        const scripts = Array.from(chartsContainer.querySelectorAll("script"));
+        for (const old of scripts) {
+          const s = document.createElement("script");
+          for (const attr of old.attributes) s.setAttribute(attr.name, attr.value);
+          s.async = false;
+          if (old.src) s.src = old.src;
+          else s.textContent = old.textContent || "";
+          old.parentNode.replaceChild(s, old);
+        }
+      }
+
+
+        if (isFullscreen && !document.fullscreenElement) {
+          document.getElementById("sidebar").requestFullscreen().catch(() => { });
+        }
+
+
+
+    } catch (err) {
+      console.error("Delete chart failed", err);
+      window.location.reload();
+    }
+  }
+</script>
+
+<!-- create chart in active page mode i.e normal or full screen -->
+<script>
+  function createChartInActiveMode(chartHtml) {
+    // Check if fullscreen is active
+    const isFullscreen = document.body.classList.contains("sidebar-fullscreen");
+
+    // Decide container based on active mode
+    let container;
+    if (isFullscreen) {
+      container = document.querySelector("#fullscreen-chart-container");
+    } else {
+      container = document.querySelector("#normal-chart-container");
+    }
+
+    // Create chart element and append to active container
+    const wrapper = document.createElement("div");
+    wrapper.classList.add("chart-wrapper");
+    wrapper.innerHTML = chartHtml;
+    container.appendChild(wrapper);
+  }
+</script>
+
+<script>
+  function bindCreateChartForm() {
+    const form = document.getElementById('create-chart-form');
+    if (!form) return;
+    if (form.dataset.bound === "1") return;
+    form.dataset.bound = "1";
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+
+      const fd = new FormData(form);
+
+      // ✅ Merge active filter values so charts respect them
+      const filterForm = document.getElementById("apply-filters-form");
+      if (filterForm) {
+        const filterData = new FormData(filterForm);
+        for (const [key, val] of filterData.entries()) {
+          fd.append(key, val);
+        }
+      }
+
+      // Remember fullscreen before update
+      const isFullscreen = document.fullscreenElement !== null;
+
+      try {
+        const res = await fetch(form.action, {
+          method: "POST",
+          body: fd,
+          credentials: "same-origin",
+          headers: { "X-Requested-With": "XMLHttpRequest" }
+        });
+
+        const html = await res.text();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(html, "text/html");
+
+        // // ✅ Update sidebar & charts with filters intact
+        // const newTab = doc.querySelector('#sidebar .tab-content');
+        // const container = document.querySelector('#sidebar .tab-content');
+        // if (newTab && container) {
+        //   container.innerHTML = newTab.innerHTML;
+        // }
+
+        const newCharts = doc.querySelector('#charts-section');
+        const chartsContainer = document.querySelector('#charts-section');
+        if (newCharts && chartsContainer) {
+          chartsContainer.innerHTML = newCharts.innerHTML;
+
+          // Re-run plotly scripts
+          const scripts = Array.from(chartsContainer.querySelectorAll('script'));
+          for (const old of scripts) {
+            const s = document.createElement('script');
+            for (const attr of old.attributes) s.setAttribute(attr.name, attr.value);
+            s.async = false;
+            if (old.src) s.src = old.src;
+            else s.textContent = old.textContent || '';
+            old.parentNode.replaceChild(s, old);
+          }
+        }
+
+        // ✅ Restore fullscreen only after DOM update
+        if (isFullscreen && !document.fullscreenElement) {
+          document.getElementById("sidebar").requestFullscreen().catch(() => { });
+        }
+
+        // Rebind
+        if (document.getElementById('create-chart-form')) {
+          document.getElementById('create-chart-form').dataset.bound = "0";
+        }
+        bindCreateChartForm();
+
+      } catch (err) {
+        console.error("Create chart AJAX failed", err);
+        window.location.reload();
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
+  }
+
+  function bindApplyFiltersForm() {
+    const form = document.getElementById('apply-filters-form');
+    if (!form) return;
+    if (form.dataset.bound === "1") return;
+    form.dataset.bound = "1";
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+
+      const fd = new FormData(form);
+
+      // Remember if fullscreen is active before update
+      const isFullscreen = document.fullscreenElement !== null;
+
+      try {
+        const res = await fetch(form.action, {
+          method: "POST",
+          body: fd,
+          credentials: "same-origin",
+          headers: { "X-Requested-With": "XMLHttpRequest" }
+        });
+
+        const html = await res.text();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(html, "text/html");
+
+
+          if (isFullscreen && !document.fullscreenElement) {
+            document.getElementById("sidebar").requestFullscreen().catch(() => { });
+          }
+
+        // // Update sidebar content
+        // const newTab = doc.querySelector('#sidebar .tab-content');
+        // const container = document.querySelector('#sidebar .tab-content');
+        // if (newTab && container) {
+        //   container.innerHTML = newTab.innerHTML;
+        // }
+        // ✅ Update only filter form
+        const newFilterForm = doc.querySelector('#apply-filters-form');
+        const filterContainer = document.querySelector('#apply-filters-form');
+        if (newFilterForm && filterContainer) {
+          filterContainer.innerHTML = newFilterForm.innerHTML;
+        }
+
+        // Update charts section
+        const newCharts = doc.querySelector('#charts-section');
+        const chartsContainer = document.querySelector('#charts-section');
+        if (newCharts && chartsContainer) {
+          chartsContainer.innerHTML = newCharts.innerHTML;
+
+          // Re-run plotly scripts
+          const scripts = Array.from(chartsContainer.querySelectorAll('script'));
+          for (const old of scripts) {
+            const s = document.createElement('script');
+            for (const attr of old.attributes) s.setAttribute(attr.name, attr.value);
+            s.async = false;
+            if (old.src) s.src = old.src;
+            else s.textContent = old.textContent || '';
+            old.parentNode.replaceChild(s, old);
+          }
+        }
+
+        if (isFullscreen && !document.fullscreenElement) {
+            document.getElementById("sidebar").requestFullscreen().catch(() => { });
+          }
+
+        // Rebind form after DOM replacement
+        if (document.getElementById('apply-filters-form')) {
+          document.getElementById('apply-filters-form').dataset.bound = "0";
+        }
+        bindApplyFiltersForm();
+
+      } catch (err) {
+        console.error("Apply filters AJAX failed", err);
+        window.location.reload();
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    bindCreateChartForm();
+    bindApplyFiltersForm();
+  });
+</script>
+
+<script>
+  // Execute scripts in charts-section on initial page load
+  document.addEventListener("DOMContentLoaded", function() {
+    const chartsSection = document.getElementById("charts-section");
+    if (chartsSection) {
+      const scripts = chartsSection.querySelectorAll("script");
+      scripts.forEach(old => {
+        const s = document.createElement("script");
+        for (const attr of old.attributes) s.setAttribute(attr.name, attr.value);
+        s.async = false;
+        if (old.src) s.src = old.src;
+        else s.textContent = old.textContent || "";
+        old.parentNode.replaceChild(s, old);
+      });
+    }
+  });
+</script>
+
+{% endblock %}
